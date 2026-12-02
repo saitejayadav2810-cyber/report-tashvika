@@ -380,7 +380,11 @@ function createEmployeeSheet_(emp) {
       if (last > 2) {
         const range = sheet.getRange(3, 1, last - 2, 8);
         range.getMergedRanges().forEach(function (m) { m.breakApart(); });
-        range.clearContent();
+        // Clear content AND formatting/validations: clearing
+        // content alone leaves coloured dropdown cells and
+        // marker fills on empty rows (visible glitch).
+        range.clear();
+        try { range.setDataValidation(null); } catch (e) { }
       }
     } catch (e) {
       ss = null;
