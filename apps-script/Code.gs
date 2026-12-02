@@ -124,22 +124,30 @@ function fail_(code, message) {
 
 // ============================== master store ==============================
 
+var MASTER_CACHE_ = null;
+var SETTINGS_CACHE_ = null;
+var EMP_SHEET_CACHE_ = null;
+
 function master_() {
+  if (MASTER_CACHE_) return MASTER_CACHE_;
   const id = PropertiesService.getScriptProperties().getProperty(MASTER_PROP);
   if (!id) throw new Error('Backend setup is not complete. Run setupReportTashvika() once.');
-  return SpreadsheetApp.openById(id);
+  MASTER_CACHE_ = SpreadsheetApp.openById(id);
+  return MASTER_CACHE_;
 }
 
 function settings_() {
+  if (SETTINGS_CACHE_) return SETTINGS_CACHE_;
   const sheet = master_().getSheetByName('Settings');
   const values = sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 1), 2).getValues();
   const map = {};
   values.slice(1).forEach(function (r) { map[String(r[0])] = String(r[1]); });
-  return {
+  SETTINGS_CACHE_ = {
     openSignup: map.openSignup !== 'FALSE',
     directSheetAccess: map.directSheetAccess !== 'FALSE',
     keyMinLength: Math.min(64, Math.max(4, Number(map.keyMinLength || 8) || 8)),
   };
+  return SETTINGS_CACHE_;
 }
 
 function publicSettings_() {
@@ -148,6 +156,7 @@ function publicSettings_() {
 }
 
 function setSettings_(openSignup, directSheetAccess, keyMinLength) {
+  SETTINGS_CACHE_ = null;
   const sheet = master_().getSheetByName('Settings');
   sheet.getRange(1, 1, 4, 2).setValues([
     ['key', 'value'],
@@ -164,6 +173,7 @@ function log_(actor, action, target, detail) {
 }
 
 function employeesSheet_() {
+  if (EMP_SHEET_CACHE_) return EMP_SHEET_CACHE_;
   const sheet = master_().getSheetByName('Employees');
   try {
     const lastCol = EMP_HEADERS.length;
@@ -171,6 +181,7 @@ function employeesSheet_() {
       sheet.getRange(1, lastCol).setValue('designation');
     }
   } catch (e) { }
+  EMP_SHEET_CACHE_ = sheet;
   return sheet;
 }
 
@@ -478,8 +489,13 @@ function pullAction_(req) {
   const auth = readyEmployee_(req);
   if (auth.error) return auth.error;
   const rows = pullFromSheet_(reportSheet_(auth.emp.sheet_id));
-  auth.emp.last_sync_at = new Date();
-  writeEmployee_(auth.emp);
+  // Throttle the last-sync write: writing the registry row on
+  // every pull is slow and contends with other requests.
+  const lastSync = auth.emp.last_sync_at ? new Date(auth.emp.last_sync_at).getTime() : 0;
+  if (Date.now() - lastSync > 10 * 60 * 1000) {
+    auth.emp.last_sync_at = new Date();
+    writeEmployee_(auth.emp);
+  }
   const out = okSession_(auth.emp);
   out.rows = rows;
   return out;

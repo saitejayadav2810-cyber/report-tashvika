@@ -13,6 +13,11 @@ import org.json.JSONObject
  * that employee's own sheet; admin calls additionally require an
  * ADMIN role on the server side, never just in the app.
  */
+/** Last admin list, kept in memory so the Admin tab opens instantly. */
+object AdminStateCache {
+    @Volatile var state: AuthApi.AdminState? = null
+}
+
 object AuthApi {
 
     data class Session(

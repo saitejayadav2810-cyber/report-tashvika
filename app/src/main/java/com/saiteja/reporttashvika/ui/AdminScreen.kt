@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.saiteja.reporttashvika.data.SettingsStore
 import com.saiteja.reporttashvika.logic.AuthLogic
+import com.saiteja.reporttashvika.sync.AdminStateCache
 import com.saiteja.reporttashvika.sync.AuthApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -55,7 +56,7 @@ fun AdminScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var state by remember { mutableStateOf<AuthApi.AdminState?>(null) }
+    var state by remember { mutableStateOf(AdminStateCache.state) }
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -67,6 +68,7 @@ fun AdminScreen(
         busy = false
         when (resultState) {
             is AuthApi.Result.Ok -> {
+                AdminStateCache.state = resultState.value
                 state = resultState.value
                 error = ""
                 if (success != null) result = "Done" to success
@@ -78,7 +80,9 @@ fun AdminScreen(
 
     fun load() {
         if (busy) return
-        busy = true
+        // With cached data on screen, refresh silently in the
+        // background instead of blanking the tab.
+        busy = state == null
         scope.launch {
             val r = withContext(Dispatchers.IO) { AuthApi.adminList(context) }
             apply(r)
@@ -244,15 +248,15 @@ fun AdminScreen(
                 Row {
                     OutlinedButton(
                         onClick = { editing = employee },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(42.dp),
                         shape = RoundedCornerShape(10.dp),
-                    ) { Text("Edit") }
+                    ) { Text("Edit", maxLines = 1, fontSize = 13.sp) }
                     Spacer(Modifier.padding(horizontal = 4.dp))
                     OutlinedButton(
                         onClick = { resetting = employee },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(42.dp),
                         shape = RoundedCornerShape(10.dp),
-                    ) { Text("Reset key") }
+                    ) { Text("Reset key", maxLines = 1, fontSize = 13.sp) }
                     Spacer(Modifier.padding(horizontal = 4.dp))
                     OutlinedButton(
                         onClick = {
@@ -268,9 +272,9 @@ fun AdminScreen(
                                 }
                             }
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(42.dp),
                         shape = RoundedCornerShape(10.dp),
-                    ) { Text("Sheet") }
+                    ) { Text("Sheet", maxLines = 1, fontSize = 13.sp) }
                 }
             }
             Spacer(Modifier.height(10.dp))
