@@ -192,7 +192,12 @@ function writeEmployee_(emp) {
   const sheet = employeesSheet_();
   const row = EMP_HEADERS.map(function (h) {
     if (h === 'must_change_key') return emp.must_change_key ? 'TRUE' : 'FALSE';
-    return emp[h] === undefined || emp[h] === null ? '' : emp[h];
+    const v = emp[h] === undefined || emp[h] === null ? '' : emp[h];
+    // Sheets coerces all-digit text to numbers (employee ID
+    // 0042 becomes 42), which breaks ID matching and key
+    // hashes. A leading apostrophe keeps the cell as text.
+    if (typeof v === 'string' && /^[0-9]+$/.test(v)) return "'" + v;
+    return v;
   });
   if (emp.row && emp.row >= 2) {
     sheet.getRange(emp.row, 1, 1, EMP_HEADERS.length).setValues([row]);
@@ -204,7 +209,7 @@ function writeEmployee_(emp) {
 }
 
 function normalizeId_(v) {
-  return String(v || '').trim().toUpperCase();
+  return String(v || '').trim().replace(/^'/, '').toUpperCase();
 }
 
 function normalizeMobile_(v) {
