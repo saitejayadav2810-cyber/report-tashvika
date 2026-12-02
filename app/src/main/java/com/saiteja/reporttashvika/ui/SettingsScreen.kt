@@ -129,6 +129,13 @@ fun SettingsScreen(
                         color = Rb.Muted,
                         fontSize = 12.sp,
                     )
+                    if (settings.designation.isNotBlank()) {
+                        Text(
+                            settings.designation,
+                            color = Rb.Muted,
+                            fontSize = 12.sp,
+                        )
+                    }
                     Text(
                         if (settings.isAdmin) "Admin account" else "Employee account",
                         color = Rb.Muted,

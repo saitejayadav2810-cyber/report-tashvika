@@ -25,13 +25,13 @@ class AuthLogicTest {
     @Test
     fun signupNeedsMatchingStrongKey() {
         assertNull(
-            AuthLogic.signupError("Asha Rao", "EMP101", "9876543210", "secret123", "secret123"),
+            AuthLogic.signupError("Asha Rao", "EMP101", "9876543210", "Executive", "secret123", "secret123"),
         )
         assertNotNull(
-            AuthLogic.signupError("Asha Rao", "EMP101", "9876543210", "short", "short"),
+            AuthLogic.signupError("Asha Rao", "EMP101", "9876543210", "Executive", "short", "short"),
         )
         assertNotNull(
-            AuthLogic.signupError("Asha Rao", "EMP101", "9876543210", "secret123", "secret124"),
+            AuthLogic.signupError("Asha Rao", "EMP101", "9876543210", "Executive", "secret123", "secret124"),
         )
     }
 

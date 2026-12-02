@@ -3,11 +3,20 @@ package com.saiteja.reporttashvika.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -15,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -65,10 +76,32 @@ fun AuthScreen(
     var name by rememberSaveable { mutableStateOf("") }
     var employeeId by rememberSaveable { mutableStateOf("") }
     var mobile by rememberSaveable { mutableStateOf("") }
+    var designation by rememberSaveable { mutableStateOf("") }
     var key by rememberSaveable { mutableStateOf("") }
     var confirmKey by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var busyStep by remember { mutableStateOf(0) }
+    // Signup creates a private sheet on the backend and can take
+    // a few seconds: cycle friendly status lines so the wait
+    // clearly shows work in progress.
+    androidx.compose.runtime.LaunchedEffect(busy, mode) {
+        busyStep = 0
+        while (busy) {
+            kotlinx.coroutines.delay(1600)
+            busyStep++
+        }
+    }
+    val busyText = if (mode == "login") {
+        "Checking your key…"
+    } else {
+        listOf(
+            "Creating your account…",
+            "Preparing your private sheet…",
+            "Setting up your report…",
+            "Almost done…",
+        )[busyStep % 4]
+    }
 
     fun run(action: () -> AuthApi.Result<AuthApi.Session>) {
         if (busy) return
@@ -132,6 +165,8 @@ fun AuthScreen(
             if (mode != "login") {
                 AuthField(mobile, { mobile = it }, "Mobile number", keyboardType = KeyboardType.Phone)
                 Spacer(Modifier.height(10.dp))
+                AuthField(designation, { designation = it }, "Designation")
+                Spacer(Modifier.height(10.dp))
             }
             AuthField(
                 key,
@@ -153,6 +188,26 @@ fun AuthScreen(
                 Spacer(Modifier.height(10.dp))
                 Text(error, color = Rb.Danger, fontSize = 13.sp)
             }
+            androidx.compose.animation.AnimatedVisibility(visible = busy) {
+                Column {
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Rb.Primary,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    AnimatedContent(
+                        targetState = busyText,
+                        transitionSpec = {
+                            (fadeIn(tween(250)) + slideInHorizontally(tween(250)) { it / 4 })
+                                .togetherWith(fadeOut(tween(200)) + slideOutHorizontally(tween(200)) { -it / 4 })
+                        },
+                        label = "busyText",
+                    ) { text ->
+                        Text(text, color = Rb.Muted, fontSize = 12.sp)
+                    }
+                }
+            }
             Spacer(Modifier.height(14.dp))
             Button(
                 onClick = {
@@ -160,7 +215,7 @@ fun AuthScreen(
                     val validation = if (mode == "login") {
                         AuthLogic.loginError(employeeId, key)
                     } else {
-                        AuthLogic.signupError(name, employeeId, mobile, key, confirmKey, min)
+                        AuthLogic.signupError(name, employeeId, mobile, designation, key, confirmKey, min)
                     }
                     if (validation != null) {
                         error = validation
@@ -169,7 +224,7 @@ fun AuthScreen(
                     if (mode == "login") {
                         run { AuthApi.login(context, employeeId, key) }
                     } else {
-                        run { AuthApi.signup(context, name, employeeId, mobile, key) }
+                        run { AuthApi.signup(context, name, employeeId, mobile, designation, key) }
                     }
                 },
                 enabled = !busy,
@@ -177,6 +232,14 @@ fun AuthScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = Rb.Primary),
                 shape = RoundedCornerShape(12.dp),
             ) {
+                if (busy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
                 Text(
                     when {
                         busy -> "Please wait…"

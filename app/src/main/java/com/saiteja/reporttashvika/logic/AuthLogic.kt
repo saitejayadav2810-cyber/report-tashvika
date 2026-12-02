@@ -37,6 +37,13 @@ object AuthLogic {
         }
     }
 
+    fun designationError(raw: String): String? = when {
+        raw.trim().isEmpty() -> "Enter your clear designation."
+        raw.trim().length < 2 -> "Enter your clear designation."
+        raw.trim().length > 80 -> "Designation is too long."
+        else -> null
+    }
+
     fun mobileError(raw: String): String? {
         val mobile = normalizeMobile(raw)
         return when {
@@ -57,6 +64,7 @@ object AuthLogic {
         name: String,
         employeeId: String,
         mobile: String,
+        designation: String = "",
         key: String,
         confirmKey: String,
         minLength: Int = DEFAULT_KEY_MIN_LENGTH,
@@ -64,6 +72,7 @@ object AuthLogic {
         nameError(name)
             ?: employeeIdError(employeeId)
             ?: mobileError(mobile)
+            ?: designationError(designation)
             ?: keyError(key, minLength)
             ?: if (key != confirmKey) "Keys do not match." else null
 

@@ -284,12 +284,12 @@ fun AdminScreen(
             initial = null,
             keyMinLength = state?.keyMinLength ?: settings.keyMinLength,
             onDismiss = { adding = false },
-            onSave = { name, employeeId, mobile, tempKey, role, _ ->
+            onSave = { name, employeeId, mobile, designation, tempKey, role, _ ->
                 adding = false
                 busy = true
                 scope.launch {
                     val r = withContext(Dispatchers.IO) {
-                        AuthApi.adminCreateEmployee(context, name, employeeId, mobile, tempKey, role)
+                        AuthApi.adminCreateEmployee(context, name, employeeId, mobile, designation, tempKey, role)
                     }
                     apply(r, "Share this temporary key with $name: $tempKey\nThey will set their own key after login.")
                 }
@@ -303,12 +303,12 @@ fun AdminScreen(
             initial = employee,
             keyMinLength = state?.keyMinLength ?: settings.keyMinLength,
             onDismiss = { editing = null },
-            onSave = { name, _, mobile, _, role, status ->
+            onSave = { name, _, mobile, designation, _, role, status ->
                 editing = null
                 busy = true
                 scope.launch {
                     val r = withContext(Dispatchers.IO) {
-                        AuthApi.adminUpdateEmployee(context, employee.employeeId, name, mobile, role, status)
+                        AuthApi.adminUpdateEmployee(context, employee.employeeId, name, mobile, designation, role, status)
                     }
                     apply(r, "Employee updated.")
                 }
@@ -394,11 +394,12 @@ private fun EmployeeDialog(
     initial: AuthApi.EmployeeRow?,
     keyMinLength: Int,
     onDismiss: () -> Unit,
-    onSave: (name: String, employeeId: String, mobile: String, tempKey: String, role: String, status: String) -> Unit,
+    onSave: (name: String, employeeId: String, mobile: String, designation: String, tempKey: String, role: String, status: String) -> Unit,
 ) {
     var name by remember(initial?.employeeId) { mutableStateOf(initial?.name ?: "") }
     var employeeId by remember(initial?.employeeId) { mutableStateOf(initial?.employeeId ?: "") }
     var mobile by remember(initial?.employeeId) { mutableStateOf(initial?.mobile ?: "") }
+    var designation by remember(initial?.employeeId) { mutableStateOf(initial?.designation ?: "") }
     var tempKey by remember(initial?.employeeId) { mutableStateOf("") }
     var role by remember(initial?.employeeId) { mutableStateOf(initial?.role ?: AuthLogic.ROLE_EMPLOYEE) }
     var status by remember(initial?.employeeId) { mutableStateOf(initial?.status ?: "ACTIVE") }
@@ -410,14 +411,14 @@ private fun EmployeeDialog(
         confirmText = "Save",
         onConfirm = {
             val validation = if (initial == null) {
-                AuthLogic.signupError(name, employeeId, mobile, tempKey, tempKey, keyMinLength)
+                AuthLogic.signupError(name, employeeId, mobile, designation, tempKey, tempKey, keyMinLength)
             } else {
-                AuthLogic.nameError(name) ?: AuthLogic.mobileError(mobile)
+                AuthLogic.nameError(name) ?: AuthLogic.mobileError(mobile) ?: AuthLogic.designationError(designation)
             }
             if (validation != null) {
                 localError = validation
             } else {
-                onSave(name, employeeId, mobile, tempKey, role, status)
+                onSave(name, employeeId, mobile, designation, tempKey, role, status)
             }
         },
     ) {
@@ -444,6 +445,14 @@ private fun EmployeeDialog(
                 onValueChange = { mobile = it },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Mobile number") },
+                singleLine = true,
+            )
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = designation,
+                onValueChange = { designation = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Designation") },
                 singleLine = true,
             )
             if (initial == null) {

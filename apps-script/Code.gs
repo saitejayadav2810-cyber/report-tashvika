@@ -30,7 +30,7 @@ const MASTER_PROP = 'MASTER_SPREADSHEET_ID';
 const FOLDER_PROP = 'REPORTS_FOLDER_ID';
 const SETUP_CODE_PROP = 'ADMIN_SETUP_CODE';
 const SAI_SHEET_PROP = 'SAI_REPORTBUDDY_SHEET_ID';
-const EMP_HEADERS = ['employee_id', 'name', 'mobile', 'role', 'status', 'key_hash', 'key_salt', 'must_change_key', 'sheet_id', 'sheet_url', 'created_at', 'updated_at', 'last_sync_at', 'failed_attempts', 'locked_until'];
+const EMP_HEADERS = ['employee_id', 'name', 'mobile', 'role', 'status', 'key_hash', 'key_salt', 'must_change_key', 'sheet_id', 'sheet_url', 'created_at', 'updated_at', 'last_sync_at', 'failed_attempts', 'locked_until', 'designation'];
 const REPORT_HEADERS = ['TASK', 'PRIORITY', 'STATUS', 'START DATE', 'DUE DATE', '% COMPLETE', '', 'NOTES'];
 
 function setupReportTashvika() {
@@ -164,7 +164,21 @@ function log_(actor, action, target, detail) {
 }
 
 function employeesSheet_() {
-  return master_().getSheetByName('Employees');
+  const sheet = master_().getSheetByName('Employees');
+  try {
+    const lastCol = EMP_HEADERS.length;
+    if (String(sheet.getRange(1, lastCol).getValue() || '') !== 'designation') {
+      sheet.getRange(1, lastCol).setValue('designation');
+    }
+  } catch (e) { }
+  return sheet;
+}
+
+function validateDesignation_(designation) {
+  const d = String(designation || '').trim();
+  if (d.length < 2) return 'Enter your clear designation.';
+  if (d.length > 80) return 'Designation is too long.';
+  return null;
 }
 
 function readEmployees_() {
@@ -300,6 +314,7 @@ function session_(emp) {
     employeeId: emp.employee_id,
     name: String(emp.name || ''),
     mobile: String(emp.mobile || ''),
+    designation: String(emp.designation || ''),
     role: String(emp.role || 'EMPLOYEE').toUpperCase(),
     sheetUrl: s.directSheetAccess ? String(emp.sheet_url || '') : '',
     mustChangeKey: !!emp.must_change_key,
@@ -372,13 +387,14 @@ function createEmployeeSheet_(emp) {
   return emp;
 }
 
-function newEmployee_(name, employeeId, mobile, key, role, mustChange) {
+function newEmployee_(name, employeeId, mobile, designation, key, role, mustChange) {
   const emp = {
     employee_id: normalizeId_(employeeId),
     name: String(name || '').trim(),
     mobile: normalizeMobile_(mobile),
     role: String(role || 'EMPLOYEE').toUpperCase() === 'ADMIN' ? 'ADMIN' : 'EMPLOYEE',
     status: 'ACTIVE',
+    designation: String(designation || '').trim(),
     sheet_id: '',
     sheet_url: '',
     created_at: new Date(),
@@ -398,7 +414,9 @@ function signup_(req) {
   const invalid = validateDetails_(req.name, req.employeeId, req.mobile, req.key, true);
   if (invalid) return fail_('BAD_REQUEST', invalid);
   if (findEmployee_(req.employeeId)) return fail_('EXISTS', 'Employee ID already exists. Log in or ask an admin.');
-  const emp = createEmployeeSheet_(newEmployee_(req.name, req.employeeId, req.mobile, req.key, 'EMPLOYEE', false));
+  const dInvalid = validateDesignation_(req.designation);
+  if (dInvalid) return fail_('BAD_REQUEST', dInvalid);
+  const emp = createEmployeeSheet_(newEmployee_(req.name, req.employeeId, req.mobile, req.designation, req.key, 'EMPLOYEE', false));
   writeEmployee_(emp);
   log_(emp.employee_id, 'signup', emp.employee_id, 'Account created');
   return okSession_(emp);
@@ -422,7 +440,7 @@ function adminSetup_(req) {
   const invalid = validateDetails_(req.name, req.employeeId, req.mobile, req.key, true);
   if (invalid) return fail_('BAD_REQUEST', invalid);
   if (findEmployee_(req.employeeId)) return fail_('EXISTS', 'Employee ID already exists.');
-  const emp = newEmployee_(req.name, req.employeeId, req.mobile, req.key, 'ADMIN', false);
+  const emp = newEmployee_(req.name, req.employeeId, req.mobile, req.designation || 'Admin', req.key, 'ADMIN', false);
   const saiSheet = PropertiesService.getScriptProperties().getProperty(SAI_SHEET_PROP);
   if (saiSheet) {
     emp.sheet_id = saiSheet;
@@ -491,6 +509,7 @@ function adminState_(actor) {
   const employees = readEmployees_().map(function (o) {
     return {
       employeeId: o.employee_id,
+      designation: String(o.designation || ''),
       name: String(o.name || ''),
       mobile: String(o.mobile || ''),
       role: String(o.role || 'EMPLOYEE').toUpperCase(),
@@ -508,7 +527,7 @@ function adminCreateEmployee_(req) {
   const invalid = validateDetails_(req.name, req.newEmployeeId, req.mobile, req.tempKey, true);
   if (invalid) return fail_('BAD_REQUEST', invalid);
   if (findEmployee_(req.newEmployeeId)) return fail_('EXISTS', 'Employee ID already exists.');
-  const emp = createEmployeeSheet_(newEmployee_(req.name, req.newEmployeeId, req.mobile, req.tempKey, req.role, true));
+  const emp = createEmployeeSheet_(newEmployee_(req.name, req.newEmployeeId, req.mobile, req.designation, req.tempKey, req.role, true));
   writeEmployee_(emp);
   log_(actor.employee_id, 'adminCreateEmployee', emp.employee_id, 'Role ' + emp.role);
   return adminState_(actor);
@@ -537,6 +556,7 @@ function adminUpdateEmployee_(req) {
     return fail_('BAD_REQUEST', 'You cannot disable your own admin account.');
   }
   target.name = String(req.name || '').trim();
+  if (req.designation !== undefined) target.designation = String(req.designation || '').trim();
   target.mobile = normalizeMobile_(req.mobile);
   target.role = nextRole;
   target.status = nextStatus;

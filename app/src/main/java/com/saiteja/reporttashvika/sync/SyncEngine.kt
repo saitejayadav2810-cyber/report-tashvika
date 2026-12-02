@@ -326,6 +326,7 @@ object SyncEngine {
         val session = json.optJSONObject("session") ?: return
         session.optString("name").takeIf { it.isNotBlank() }?.let { settings.employeeName = it }
         session.optString("mobile").takeIf { it.isNotBlank() }?.let { settings.mobile = it }
+        session.optString("designation").takeIf { it.isNotBlank() }?.let { settings.designation = it }
         session.optString("role").takeIf { it.isNotBlank() }?.let { settings.role = it }
         session.optString("sheetUrl").takeIf { it.isNotBlank() }?.let { settings.sheetUrl = it }
         if (session.has("mustChangeKey")) {

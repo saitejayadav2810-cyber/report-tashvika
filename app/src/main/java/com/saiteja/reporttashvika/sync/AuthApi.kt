@@ -19,6 +19,7 @@ object AuthApi {
         val employeeId: String,
         val name: String,
         val mobile: String,
+        val designation: String,
         val role: String,
         val sheetUrl: String,
         val mustChangeKey: Boolean,
@@ -29,6 +30,7 @@ object AuthApi {
         val employeeId: String,
         val name: String,
         val mobile: String,
+        val designation: String,
         val role: String,
         val status: String,
         val sheetUrl: String,
@@ -81,6 +83,7 @@ object AuthApi {
             employeeId = s.optString("employeeId"),
             name = s.optString("name"),
             mobile = s.optString("mobile"),
+            designation = s.optString("designation"),
             role = s.optString("role", AuthLogic.ROLE_EMPLOYEE),
             sheetUrl = s.optString("sheetUrl"),
             mustChangeKey = s.optBoolean("mustChangeKey", false),
@@ -93,6 +96,7 @@ object AuthApi {
             employeeId = session.employeeId,
             name = session.name,
             mobile = session.mobile,
+            designation = session.designation,
             role = session.role,
             sheetUrl = session.sheetUrl,
             mustChangeKey = session.mustChangeKey,
@@ -106,6 +110,7 @@ object AuthApi {
         name: String,
         employeeId: String,
         mobile: String,
+        designation: String,
         key: String,
     ): Result<Session> {
         val body = JSONObject()
@@ -113,6 +118,7 @@ object AuthApi {
             .put("name", name.trim())
             .put("employeeId", AuthLogic.normalizeEmployeeId(employeeId))
             .put("mobile", AuthLogic.normalizeMobile(mobile))
+            .put("designation", designation.trim())
             .put("key", key)
         return when (val r = call(context, body)) {
             is Result.Err -> r
@@ -178,6 +184,7 @@ object AuthApi {
                 employeeId = o.optString("employeeId"),
                 name = o.optString("name"),
                 mobile = o.optString("mobile"),
+                designation = o.optString("designation"),
                 role = o.optString("role", AuthLogic.ROLE_EMPLOYEE),
                 status = o.optString("status", "ACTIVE"),
                 sheetUrl = o.optString("sheetUrl"),
@@ -205,6 +212,7 @@ object AuthApi {
         name: String,
         employeeId: String,
         mobile: String,
+        designation: String,
         tempKey: String,
         role: String,
     ): Result<AdminState> {
@@ -212,6 +220,7 @@ object AuthApi {
             .put("name", name.trim())
             .put("newEmployeeId", AuthLogic.normalizeEmployeeId(employeeId))
             .put("mobile", AuthLogic.normalizeMobile(mobile))
+            .put("designation", designation.trim())
             .put("tempKey", tempKey)
             .put("role", role)
         return when (val r = call(context, body)) {
@@ -225,6 +234,7 @@ object AuthApi {
         employeeId: String,
         name: String,
         mobile: String,
+        designation: String,
         role: String,
         status: String,
     ): Result<AdminState> {
@@ -232,6 +242,7 @@ object AuthApi {
             .put("targetEmployeeId", AuthLogic.normalizeEmployeeId(employeeId))
             .put("name", name.trim())
             .put("mobile", AuthLogic.normalizeMobile(mobile))
+            .put("designation", designation.trim())
             .put("role", role)
             .put("status", status)
         return when (val r = call(context, body)) {

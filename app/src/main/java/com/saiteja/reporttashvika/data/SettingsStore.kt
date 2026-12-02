@@ -132,6 +132,10 @@ class SettingsStore(context: Context) {
         get() = prefs.getString("employee_name", "") ?: ""
         set(v) = prefs.edit().putString("employee_name", v.trim()).apply()
 
+    var designation: String
+        get() = prefs.getString("designation", "") ?: ""
+        set(v) = prefs.edit().putString("designation", v.trim()).apply()
+
     var mobile: String
         get() = prefs.getString("mobile", "") ?: ""
         set(v) = prefs.edit().putString("mobile", AuthLogic.normalizeMobile(v)).apply()
@@ -173,6 +177,7 @@ class SettingsStore(context: Context) {
         employeeId: String,
         name: String,
         mobile: String,
+        designation: String = "",
         role: String,
         sheetUrl: String,
         mustChangeKey: Boolean,
@@ -182,6 +187,7 @@ class SettingsStore(context: Context) {
         this.employeeId = employeeId
         this.employeeName = name
         this.mobile = mobile
+        this.designation = designation
         this.role = role
         this.sheetUrl = sheetUrl
         this.mustChangeKey = mustChangeKey

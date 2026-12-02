@@ -143,7 +143,12 @@ fun ExportScreen(
             // (week picked in the popup, v1.0.6).
             val range = ReportLogic.mailWeekRange(forMonday)
             val subject = "Weekly Report – $range"
-            val body = "Respected Ma'am,\n\nI have attached my weekly report for the week of $range. Kindly review it at your convenience.\n\nThank you.\n\nRegards,\nB. Sai Teja\nExecutive – Business Development\nTashvika India Food Pvt Ltd"
+            val signature = buildString {
+                append(settings.employeeName.ifBlank { "Employee" })
+                if (settings.designation.isNotBlank()) append("\n").append(settings.designation)
+                append("\nTashvika India Food Pvt Ltd")
+            }
+            val body = "Respected Ma'am,\n\nI have attached my weekly report for the week of $range. Kindly review it at your convenience.\n\nThank you.\n\nRegards,\n$signature"
             val sent = if (real != null) {
                 Exporter.mailBytes(context, real.first, real.second, subject, body)
             } else {
