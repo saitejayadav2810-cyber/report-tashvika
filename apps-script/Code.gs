@@ -21,6 +21,14 @@
  * Actions: signup, login, adminSetup, changeKey, pull, push,
  * exportXlsx, adminList, adminCreateEmployee,
  * adminUpdateEmployee, adminResetKey, adminSetSettings.
+ *
+ * Expense Tashvika (same login, same deployment) adds:
+ * expenseList, expenseSave, expenseDelete, signatureSave,
+ * signatureGet, adminExpenseList. Online expense data is the
+ * source of truth: complete forms (dates + full entries) live
+ * in the master ExpenseForms registry, each form also keeps an
+ * individual XLSX backup file in Drive, and signatures live as
+ * Drive files so any phone restores everything on login.
  */
 
 const MARKER_FILL = '#FFFF00';
@@ -32,6 +40,11 @@ const SETUP_CODE_PROP = 'ADMIN_SETUP_CODE';
 const SAI_SHEET_PROP = 'SAI_REPORTBUDDY_SHEET_ID';
 const EMP_HEADERS = ['employee_id', 'name', 'mobile', 'role', 'status', 'key_hash', 'key_salt', 'must_change_key', 'sheet_id', 'sheet_url', 'created_at', 'updated_at', 'last_sync_at', 'failed_attempts', 'locked_until', 'designation'];
 const REPORT_HEADERS = ['TASK', 'PRIORITY', 'STATUS', 'START DATE', 'DUE DATE', '% COMPLETE', '', 'NOTES'];
+const EXPENSE_FOLDER_PROP = 'EXPENSE_FOLDER_ID';
+const EXPENSE_HEADERS = ['form_id', 'employee_id', 'claim_date', 'start_date', 'end_date', 'entries_json', 'cr_total', 'dr_total', 'balance', 'file_id', 'file_name', 'deleted', 'created_at', 'updated_at'];
+const SIGNATURE_HEADERS = ['employee_id', 'file_id', 'updated_at'];
+const EXPENSE_XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const SIGNATURE_MAX_BYTES = 300000;
 
 function setupReportTashvika() {
   const props = PropertiesService.getScriptProperties();
@@ -103,6 +116,12 @@ function doPost(e) {
       case 'adminUpdateEmployee': return out_(adminUpdateEmployee_(req));
       case 'adminResetKey': return out_(adminResetKey_(req));
       case 'adminSetSettings': return out_(adminSetSettings_(req));
+      case 'expenseList': return out_(expenseList_(req));
+      case 'expenseSave': return out_(expenseSave_(req));
+      case 'expenseDelete': return out_(expenseDelete_(req));
+      case 'signatureSave': return out_(signatureSave_(req));
+      case 'signatureGet': return out_(signatureGet_(req));
+      case 'adminExpenseList': return out_(adminExpenseList_(req));
       default:
         return out_({ status: 'error', code: 'BAD_ACTION', message: 'Unknown action' });
     }
@@ -950,4 +969,376 @@ function dateCell_(v, tz) {
   } catch (e) {
     return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
   }
+}
+
+// ============================== expense actions ==============================
+
+var EXPENSE_SHEET_CACHE_ = null;
+var SIGNATURE_SHEET_CACHE_ = null;
+
+function ensureExpense_() {
+  const ss = master_();
+  let sheet = ss.getSheetByName('ExpenseForms');
+  if (!sheet) {
+    sheet = ss.insertSheet('ExpenseForms');
+    sheet.getRange(1, 1, 1, EXPENSE_HEADERS.length).setValues([EXPENSE_HEADERS]).setFontWeight('bold');
+  }
+  let signatures = ss.getSheetByName('Signatures');
+  if (!signatures) {
+    signatures = ss.insertSheet('Signatures');
+    signatures.getRange(1, 1, 1, SIGNATURE_HEADERS.length).setValues([SIGNATURE_HEADERS]).setFontWeight('bold');
+  }
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty(EXPENSE_FOLDER_PROP)) {
+    props.setProperty(EXPENSE_FOLDER_PROP, DriveApp.createFolder('Expense Tashvika Forms').getId());
+  }
+  return sheet;
+}
+
+function expenseSheet_() {
+  if (EXPENSE_SHEET_CACHE_) return EXPENSE_SHEET_CACHE_;
+  EXPENSE_SHEET_CACHE_ = ensureExpense_();
+  return EXPENSE_SHEET_CACHE_;
+}
+
+function signatureSheet_() {
+  if (SIGNATURE_SHEET_CACHE_) return SIGNATURE_SHEET_CACHE_;
+  ensureExpense_();
+  SIGNATURE_SHEET_CACHE_ = master_().getSheetByName('Signatures');
+  return SIGNATURE_SHEET_CACHE_;
+}
+
+function expenseFolder_() {
+  ensureExpense_();
+  return DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty(EXPENSE_FOLDER_PROP));
+}
+
+function expenseEmployeeFolder_(employeeId) {
+  const root = expenseFolder_();
+  const name = String(employeeId);
+  const found = root.getFoldersByName(name);
+  return found.hasNext() ? found.next() : root.createFolder(name);
+}
+
+function expenseDateText_(v) {
+  if (v instanceof Date) {
+    return Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  }
+  return String(v || '').replace(/^'/, '').trim();
+}
+
+function readExpenseForms_() {
+  const sheet = expenseSheet_();
+  const last = sheet.getLastRow();
+  if (last < 2) return [];
+  const values = sheet.getRange(2, 1, last - 1, EXPENSE_HEADERS.length).getValues();
+  return values.map(function (r, i) {
+    const o = { row: i + 2 };
+    EXPENSE_HEADERS.forEach(function (h, j) { o[h] = r[j]; });
+    o.employee_id = normalizeId_(o.employee_id);
+    o.deleted = String(o.deleted).toUpperCase() === 'TRUE';
+    return o;
+  }).filter(function (o) { return o.form_id; });
+}
+
+function findExpenseForm_(employeeId, formId) {
+  const id = normalizeId_(employeeId);
+  const found = readExpenseForms_().filter(function (o) {
+    return o.employee_id === id && String(o.form_id) === String(formId);
+  });
+  return found.length ? found[0] : null;
+}
+
+function writeExpenseForm_(form) {
+  const sheet = expenseSheet_();
+  const row = EXPENSE_HEADERS.map(function (h) {
+    if (h === 'deleted') return form.deleted ? 'TRUE' : 'FALSE';
+    const v = form[h] === undefined || form[h] === null ? '' : form[h];
+    // Keep ids and ISO dates as text (Sheets would coerce them).
+    if (typeof v === 'string' && (/^[0-9]+$/.test(v) || /^\d{4}-\d{2}-\d{2}$/.test(v))) return "'" + v;
+    return v;
+  });
+  if (form.row && form.row >= 2) {
+    sheet.getRange(form.row, 1, 1, EXPENSE_HEADERS.length).setValues([row]);
+  } else {
+    sheet.appendRow(row);
+    form.row = sheet.getLastRow();
+  }
+  return form;
+}
+
+function expenseFormOut_(o) {
+  let entries = [];
+  try { entries = JSON.parse(String(o.entries_json || '[]')); } catch (e) { entries = []; }
+  return {
+    formId: String(o.form_id),
+    employeeId: o.employee_id,
+    claimDate: expenseDateText_(o.claim_date),
+    startDate: expenseDateText_(o.start_date),
+    endDate: expenseDateText_(o.end_date),
+    entries: entries,
+    crTotal: Number(o.cr_total || 0),
+    drTotal: Number(o.dr_total || 0),
+    balance: Number(o.balance || 0),
+    fileId: String(o.file_id || ''),
+    fileName: String(o.file_name || ''),
+    deleted: !!o.deleted,
+    updatedAt: o.updated_at ? new Date(o.updated_at).getTime() : 0,
+  };
+}
+
+function parseExpenseDate_(v) {
+  const text = String(v || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+  const parts = text.split('-').map(Number);
+  const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  if (d.getUTCFullYear() !== parts[0] || d.getUTCMonth() !== parts[1] - 1 || d.getUTCDate() !== parts[2]) return null;
+  return text;
+}
+
+function roundMoney_(v) {
+  return Math.round(Number(v) * 100) / 100;
+}
+
+function validateExpenseForm_(form) {
+  if (!form || typeof form !== 'object') return { error: 'Form data is missing.' };
+  const formId = String(form.formId || '').trim();
+  if (formId.length < 8 || formId.length > 80 || !/^[A-Za-z0-9_-]+$/.test(formId)) {
+    return { error: 'Invalid form ID.' };
+  }
+  const claimDate = parseExpenseDate_(form.claimDate);
+  const startDate = parseExpenseDate_(form.startDate);
+  const endDate = parseExpenseDate_(form.endDate);
+  if (!claimDate) return { error: 'Set the claim date.' };
+  if (!startDate) return { error: 'Set the expense starting date.' };
+  if (!endDate) return { error: 'Set the expense end date.' };
+  if (endDate < startDate) return { error: 'End date must be on or after the starting date.' };
+  if (!Array.isArray(form.entries)) return { error: 'Entries must be a list.' };
+  if (form.entries.length > 500) return { error: 'Too many entries in one form.' };
+  const entries = [];
+  let crTotal = 0;
+  let drTotal = 0;
+  for (let i = 0; i < form.entries.length; i++) {
+    const e = form.entries[i] || {};
+    const date = parseExpenseDate_(e.date);
+    if (!date) return { error: 'Entry ' + (i + 1) + ': set the expense date.' };
+    if (date < startDate || date > endDate) {
+      return { error: 'Entry ' + (i + 1) + ': expense date must be inside the form dates.' };
+    }
+    const description = String(e.description || '').trim();
+    const purpose = String(e.purpose || '').trim();
+    const category = String(e.category || '').trim();
+    if (!description) return { error: 'Entry ' + (i + 1) + ': write the description.' };
+    if (description.length > 500) return { error: 'Entry ' + (i + 1) + ': description is too long.' };
+    if (!purpose) return { error: 'Entry ' + (i + 1) + ': write the purpose of expense.' };
+    if (purpose.length > 500) return { error: 'Entry ' + (i + 1) + ': purpose is too long.' };
+    if (!category) return { error: 'Entry ' + (i + 1) + ': write the category.' };
+    if (category.length > 60) return { error: 'Entry ' + (i + 1) + ': category is too long.' };
+    const hasCr = e.crAmt !== null && e.crAmt !== undefined && e.crAmt !== '';
+    const hasDr = e.drAmt !== null && e.drAmt !== undefined && e.drAmt !== '';
+    if (hasCr === hasDr) return { error: 'Entry ' + (i + 1) + ': enter the amount in Cr. Amt. or Dr. Amt., only one side.' };
+    const amount = roundMoney_(hasCr ? e.crAmt : e.drAmt);
+    if (!isFinite(amount) || amount <= 0) return { error: 'Entry ' + (i + 1) + ': amount must be more than zero.' };
+    if (amount > 10000000) return { error: 'Entry ' + (i + 1) + ': amount is too large.' };
+    if (hasCr) crTotal += amount; else drTotal += amount;
+    entries.push({
+      entryId: String(e.entryId || Utilities.getUuid()),
+      date: date,
+      description: description,
+      purpose: purpose,
+      category: category,
+      crAmt: hasCr ? amount : null,
+      drAmt: hasDr ? amount : null,
+    });
+  }
+  const entriesJson = JSON.stringify(entries);
+  if (entriesJson.length > 45000) return { error: 'Form is too large to store online. Split it into two forms.' };
+  crTotal = roundMoney_(crTotal);
+  drTotal = roundMoney_(drTotal);
+  return {
+    formId: formId,
+    claimDate: claimDate,
+    startDate: startDate,
+    endDate: endDate,
+    entries: entries,
+    entriesJson: entriesJson,
+    crTotal: crTotal,
+    drTotal: drTotal,
+    balance: roundMoney_(crTotal - drTotal),
+  };
+}
+
+function expenseList_(req) {
+  const auth = readyEmployee_(req);
+  if (auth.error) return auth.error;
+  const forms = readExpenseForms_()
+    .filter(function (o) { return o.employee_id === auth.emp.employee_id; })
+    .map(expenseFormOut_);
+  const out = okSession_(auth.emp);
+  out.forms = forms;
+  return out;
+}
+
+function expenseSave_(req) {
+  const auth = readyEmployee_(req);
+  if (auth.error) return auth.error;
+  const valid = validateExpenseForm_(req.form);
+  if (valid.error) return fail_('BAD_REQUEST', valid.error);
+  const xlsxBase64 = String(req.xlsxBase64 || '');
+  if (!xlsxBase64) return fail_('BAD_REQUEST', 'Excel backup is missing.');
+  let bytes;
+  try {
+    bytes = Utilities.base64Decode(xlsxBase64);
+  } catch (e) {
+    return fail_('BAD_REQUEST', 'Excel backup could not be read.');
+  }
+  if (bytes.length > 5000000) return fail_('BAD_REQUEST', 'Excel backup is too large.');
+  const fileName = String((req.form && req.form.fileName) || ('ExpenseForm_' + valid.formId + '.xlsx'))
+    .replace(/[^\w.\- ]/g, '_').slice(0, 120);
+  const folder = expenseEmployeeFolder_(auth.emp.employee_id);
+  const existing = findExpenseForm_(auth.emp.employee_id, valid.formId);
+  // DriveApp cannot replace binary content in place without the
+  // advanced Drive service, so the backup file is recreated and
+  // the old one trashed; the registry always points at the live file.
+  const blob = Utilities.newBlob(bytes, EXPENSE_XLSX_MIME, fileName);
+  const file = folder.createFile(blob);
+  if (existing && existing.file_id) {
+    try { DriveApp.getFileById(String(existing.file_id)).setTrashed(true); } catch (e) { }
+  }
+  const now = new Date();
+  const record = {
+    row: existing ? existing.row : 0,
+    form_id: valid.formId,
+    employee_id: auth.emp.employee_id,
+    claim_date: valid.claimDate,
+    start_date: valid.startDate,
+    end_date: valid.endDate,
+    entries_json: valid.entriesJson,
+    cr_total: valid.crTotal,
+    dr_total: valid.drTotal,
+    balance: valid.balance,
+    file_id: file.getId(),
+    file_name: fileName,
+    deleted: false,
+    created_at: existing && existing.created_at ? existing.created_at : now,
+    updated_at: now,
+  };
+  writeExpenseForm_(record);
+  auth.emp.last_sync_at = now;
+  writeEmployee_(auth.emp);
+  log_(auth.emp.employee_id, 'expenseSave', valid.formId, 'Dr ' + valid.drTotal + ' Cr ' + valid.crTotal);
+  const out = okSession_(auth.emp);
+  out.form = expenseFormOut_(record);
+  return out;
+}
+
+function expenseDelete_(req) {
+  const auth = readyEmployee_(req);
+  if (auth.error) return auth.error;
+  const formId = String(req.formId || '').trim();
+  const existing = findExpenseForm_(auth.emp.employee_id, formId);
+  const now = new Date();
+  if (!existing) {
+    // Record the tombstone so other phones drop their copy too.
+    writeExpenseForm_({
+      row: 0, form_id: formId, employee_id: auth.emp.employee_id,
+      claim_date: '', start_date: '', end_date: '', entries_json: '[]',
+      cr_total: 0, dr_total: 0, balance: 0, file_id: '', file_name: '',
+      deleted: true, created_at: now, updated_at: now,
+    });
+  } else {
+    if (existing.file_id) {
+      try { DriveApp.getFileById(String(existing.file_id)).setTrashed(true); } catch (e) { }
+    }
+    existing.deleted = true;
+    existing.updated_at = now;
+    writeExpenseForm_(existing);
+  }
+  log_(auth.emp.employee_id, 'expenseDelete', formId, 'Form deleted');
+  const out = okSession_(auth.emp);
+  out.updatedAt = now.getTime();
+  return out;
+}
+
+function readSignatures_() {
+  const sheet = signatureSheet_();
+  const last = sheet.getLastRow();
+  if (last < 2) return [];
+  const values = sheet.getRange(2, 1, last - 1, SIGNATURE_HEADERS.length).getValues();
+  return values.map(function (r, i) {
+    return { row: i + 2, employee_id: normalizeId_(r[0]), file_id: String(r[1] || ''), updated_at: r[2] };
+  }).filter(function (o) { return o.employee_id; });
+}
+
+function signatureSave_(req) {
+  const auth = readyEmployee_(req);
+  if (auth.error) return auth.error;
+  const base64 = String(req.signatureBase64 || '');
+  const sheet = signatureSheet_();
+  const existing = readSignatures_().filter(function (o) {
+    return o.employee_id === auth.emp.employee_id;
+  })[0] || null;
+  const now = new Date();
+  let fileId = '';
+  if (base64) {
+    let bytes;
+    try {
+      bytes = Utilities.base64Decode(base64);
+    } catch (e) {
+      return fail_('BAD_REQUEST', 'Signature image could not be read.');
+    }
+    if (bytes.length > SIGNATURE_MAX_BYTES) return fail_('BAD_REQUEST', 'Signature image is too large.');
+    const folder = expenseEmployeeFolder_(auth.emp.employee_id);
+    const blob = Utilities.newBlob(bytes, 'image/png', 'signature_' + auth.emp.employee_id + '.png');
+    fileId = folder.createFile(blob).getId();
+  }
+  if (existing && existing.file_id) {
+    try { DriveApp.getFileById(String(existing.file_id)).setTrashed(true); } catch (e) { }
+  }
+  const row = ["'" + auth.emp.employee_id, fileId, now];
+  if (existing) {
+    sheet.getRange(existing.row, 1, 1, SIGNATURE_HEADERS.length).setValues([row]);
+  } else {
+    sheet.appendRow(row);
+  }
+  log_(auth.emp.employee_id, 'signatureSave', auth.emp.employee_id, fileId ? 'Signature saved' : 'Signature removed');
+  const out = okSession_(auth.emp);
+  out.signatureUpdatedAt = now.getTime();
+  return out;
+}
+
+function signatureGet_(req) {
+  const auth = readyEmployee_(req);
+  if (auth.error) return auth.error;
+  const existing = readSignatures_().filter(function (o) {
+    return o.employee_id === auth.emp.employee_id;
+  })[0] || null;
+  const out = okSession_(auth.emp);
+  out.signatureBase64 = '';
+  out.signatureUpdatedAt = existing && existing.updated_at ? new Date(existing.updated_at).getTime() : 0;
+  if (existing && existing.file_id) {
+    try {
+      const bytes = DriveApp.getFileById(String(existing.file_id)).getBlob().getBytes();
+      out.signatureBase64 = Utilities.base64Encode(bytes);
+    } catch (e) {
+      out.signatureBase64 = '';
+    }
+  }
+  return out;
+}
+
+function adminExpenseList_(req) {
+  const actor = requireAdmin_(req);
+  const target = findEmployee_(req.targetEmployeeId);
+  if (!target) return fail_('NOT_FOUND', 'Employee not found.');
+  const forms = readExpenseForms_()
+    .filter(function (o) { return o.employee_id === target.employee_id; })
+    .map(expenseFormOut_);
+  return {
+    status: 'ok',
+    session: session_(actor),
+    settings: publicSettings_(),
+    employeeId: target.employee_id,
+    forms: forms,
+  };
 }
