@@ -172,6 +172,36 @@ class MainActivity : ComponentActivity() {
                     bump()
                 }
 
+                // Storage permission on app open (v1.0.1): a
+                // logged-in employee without a storage folder is
+                // asked once per app open to pick/create the
+                // Report Tashvika folder. Cancelling leaves the
+                // Home banner for later; the next open asks again.
+                var storagePrompted by remember { mutableStateOf(false) }
+                val storagePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
+                ) { uri ->
+                    if (uri != null) {
+                        try {
+                            contentResolver.takePersistableUriPermission(
+                                uri,
+                                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                            )
+                        } catch (_: Exception) {
+                        }
+                        settings.storageTreeUri = uri.toString()
+                        StorageSync.writeLiveAsync(this@MainActivity)
+                        bump()
+                    }
+                }
+                androidx.compose.runtime.LaunchedEffect(loggedIn, mustChangeKey) {
+                    if (loggedIn && !mustChangeKey && !settings.storageEnabled && !storagePrompted) {
+                        storagePrompted = true
+                        storagePicker.launch(null)
+                    }
+                }
+
                 CompositionLocalProvider(
                     LocalContentColor provides MaterialTheme.colorScheme.onBackground,
                 ) {

@@ -56,13 +56,12 @@ fun AuthScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var mode by rememberSaveable { mutableStateOf("login") } // login | signup | admin
+    var mode by rememberSaveable { mutableStateOf("login") } // login | signup
     var name by rememberSaveable { mutableStateOf("") }
     var employeeId by rememberSaveable { mutableStateOf("") }
     var mobile by rememberSaveable { mutableStateOf("") }
     var key by rememberSaveable { mutableStateOf("") }
     var confirmKey by rememberSaveable { mutableStateOf("") }
-    var setupCode by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
 
@@ -115,21 +114,10 @@ fun AuthScreen(
             ModeButton("Login", mode == "login", Modifier.weight(1f)) { mode = "login"; error = "" }
             Spacer(Modifier.height(0.dp))
             ModeButton("Sign up", mode == "signup", Modifier.weight(1f)) { mode = "signup"; error = "" }
-            ModeButton("Admin setup", mode == "admin", Modifier.weight(1f)) { mode = "admin"; error = "" }
         }
 
         Spacer(Modifier.height(14.dp))
         RbCard {
-            if (mode == "admin") {
-                Text(
-                    "First admin only. Enter the setup code from the backend script properties, then create the admin login.",
-                    color = Rb.Muted,
-                    fontSize = 12.sp,
-                )
-                Spacer(Modifier.height(10.dp))
-                AuthField(setupCode, { setupCode = it }, "Admin setup code", password = true)
-                Spacer(Modifier.height(10.dp))
-            }
             if (mode != "login") {
                 AuthField(name, { name = it }, "Full name")
                 Spacer(Modifier.height(10.dp))
@@ -164,25 +152,19 @@ fun AuthScreen(
             Button(
                 onClick = {
                     val min = settings.keyMinLength
-                    val validation = when (mode) {
-                        "login" -> AuthLogic.loginError(employeeId, key)
-                        "admin" -> if (setupCode.isBlank()) {
-                            "Enter the admin setup code."
-                        } else {
-                            AuthLogic.signupError(name, employeeId, mobile, key, confirmKey, min)
-                        }
-                        else -> AuthLogic.signupError(name, employeeId, mobile, key, confirmKey, min)
+                    val validation = if (mode == "login") {
+                        AuthLogic.loginError(employeeId, key)
+                    } else {
+                        AuthLogic.signupError(name, employeeId, mobile, key, confirmKey, min)
                     }
                     if (validation != null) {
                         error = validation
                         return@Button
                     }
-                    when (mode) {
-                        "login" -> run { AuthApi.login(context, employeeId, key) }
-                        "admin" -> run {
-                            AuthApi.adminSetup(context, setupCode, name, employeeId, mobile, key)
-                        }
-                        else -> run { AuthApi.signup(context, name, employeeId, mobile, key) }
+                    if (mode == "login") {
+                        run { AuthApi.login(context, employeeId, key) }
+                    } else {
+                        run { AuthApi.signup(context, name, employeeId, mobile, key) }
                     }
                 },
                 enabled = !busy,
@@ -194,7 +176,6 @@ fun AuthScreen(
                     when {
                         busy -> "Please wait…"
                         mode == "login" -> "Login"
-                        mode == "admin" -> "Create admin login"
                         else -> "Create account"
                     },
                     fontWeight = FontWeight.SemiBold,

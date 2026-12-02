@@ -26,7 +26,9 @@ admin account so both apps read and write the same report data.
 - **Direct sheet access.** When enabled by an admin, an employee
   can open and edit only their own sheet. Sheet edits sync back
   into the app (two-way sync, pull first, dirty phone rows win).
-- **Storage live file.** After a one-time folder pick, the app
+- **Storage live file.** On app open, a logged-in employee
+  without a storage folder is asked to pick or create it. The
+  app then
   keeps `Report_Tashvika_<EmployeeID>_Live.xlsx` plus backups in
   a `Report Tashvika` folder in phone storage. Edits to the live
   file are imported back and pushed to the sheet; app and sheet
@@ -40,9 +42,10 @@ admin account so both apps read and write the same report data.
 
 ## Admin
 
-The first admin is created with the **Admin setup** screen using
-the setup code stored in the backend project's script
-properties (owner-only). Admins can:
+The first admin is created by the owner during backend setup
+using the setup code stored in the backend project's script
+properties (owner-only). The installed app has no admin setup
+option; admins simply log in. Admins can:
 
 - add employees and other admins,
 - edit name/mobile, change role, disable or enable accounts,
@@ -74,9 +77,11 @@ The backend re-checks the admin role on every admin call.
    It creates the master file, the reports folder and the admin
    setup code (Project Settings → Script properties).
 4. Deploy as a Web app: Execute as **Me**, access **Anyone**.
-5. Build the APK with the deployment URL injected (below),
-   install it, and use **Admin setup** to create the first
-   admin login.
+5. Create the first admin with the `adminSetup` action using
+   the setup code from script properties. After the first
+   admin exists, the backend refuses further setup calls.
+6. Build the APK with the deployment URL injected (below)
+   and install it. The admin logs in like any employee.
 
 ## Build
 

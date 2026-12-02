@@ -145,31 +145,6 @@ object AuthApi {
      * the first ADMIN and links the owner's existing ReportBuddy
      * sheet when the backend was set up with it.
      */
-    fun adminSetup(
-        context: Context,
-        setupCode: String,
-        name: String,
-        employeeId: String,
-        mobile: String,
-        key: String,
-    ): Result<Session> {
-        val body = JSONObject()
-            .put("action", "adminSetup")
-            .put("setupCode", setupCode.trim())
-            .put("name", name.trim())
-            .put("employeeId", AuthLogic.normalizeEmployeeId(employeeId))
-            .put("mobile", AuthLogic.normalizeMobile(mobile))
-            .put("key", key)
-        return when (val r = call(context, body)) {
-            is Result.Err -> r
-            is Result.Ok -> {
-                val session = sessionFrom(r.value)
-                save(context, session, key)
-                Result.Ok(session)
-            }
-        }
-    }
-
     fun changeKey(context: Context, currentKey: String, newKey: String): Result<Session> {
         val settings = SettingsStore(context)
         val body = JSONObject()
