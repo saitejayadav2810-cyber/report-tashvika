@@ -335,11 +335,37 @@ function applySharing_(emp) {
 }
 
 function createEmployeeSheet_(emp) {
-  const folderId = PropertiesService.getScriptProperties().getProperty(FOLDER_PROP);
-  const ss = SpreadsheetApp.create('Report Tashvika - ' + emp.name + ' - ' + emp.employee_id);
-  if (folderId) DriveApp.getFileById(ss.getId()).moveTo(DriveApp.getFolderById(folderId));
-  const sheet = ss.getSheets()[0].setName('Weekly Report');
-  pushToSheet_(sheet, { rows: [['To-do List'], REPORT_HEADERS], markers: [], specialMarkers: [] });
+  const props = PropertiesService.getScriptProperties();
+  const folderId = props.getProperty(FOLDER_PROP);
+  const name = 'Report Tashvika - ' + emp.name + ' - ' + emp.employee_id;
+  const templateId = props.getProperty(SAI_SHEET_PROP);
+  let ss = null;
+  if (templateId) {
+    // Clone the owner's sheet exactly — logo, company name,
+    // title, headers, colours and every formatting rule — then
+    // clear only the data rows. The clone never carries the
+    // owner's report rows into an employee file.
+    try {
+      const folder = folderId ? DriveApp.getFolderById(folderId) : DriveApp.getRootFolder();
+      const copy = DriveApp.getFileById(templateId).makeCopy(name, folder);
+      ss = SpreadsheetApp.openById(copy.getId());
+      const sheet = reportSheet_(ss.getId());
+      const last = sheet.getLastRow();
+      if (last > 2) {
+        const range = sheet.getRange(3, 1, last - 2, 8);
+        range.getMergedRanges().forEach(function (m) { m.breakApart(); });
+        range.clearContent();
+      }
+    } catch (e) {
+      ss = null;
+    }
+  }
+  if (!ss) {
+    ss = SpreadsheetApp.create(name);
+    if (folderId) DriveApp.getFileById(ss.getId()).moveTo(DriveApp.getFolderById(folderId));
+    const sheet = ss.getSheets()[0].setName('Weekly Report');
+    pushToSheet_(sheet, { rows: [['To-do List'], REPORT_HEADERS], markers: [], specialMarkers: [] });
+  }
   emp.sheet_id = ss.getId();
   emp.sheet_url = ss.getUrl();
   applySharing_(emp);

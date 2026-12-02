@@ -50,7 +50,6 @@ import androidx.compose.ui.unit.sp
 import com.saiteja.reporttashvika.data.Entry
 import com.saiteja.reporttashvika.data.ReportDb
 import com.saiteja.reporttashvika.data.SettingsStore
-import com.saiteja.reporttashvika.data.StorageSync
 import com.saiteja.reporttashvika.logic.ReportLogic
 import com.saiteja.reporttashvika.sync.SyncEngine
 import java.time.LocalDate
@@ -135,27 +134,6 @@ fun HomeScreen(
     // the popup's "Edit task" button. Markers keep tap-to-edit.
     var detailsEntry by remember { mutableStateOf<Entry?>(null) }
     val scope = rememberCoroutineScope()
-    var storageTick by remember { mutableStateOf(0) }
-    val storagePicker = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
-    ) { uri ->
-        if (uri != null) {
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                )
-            } catch (_: Exception) {
-            }
-            settings.storageTreeUri = uri.toString()
-            storageTick++
-            scope.launch {
-                withContext(Dispatchers.IO) { StorageSync.writeLive(context) }
-                onChanged()
-            }
-        }
-    }
 
     // Day markers (Sundays/holidays/Special days) come only from the
     // Sheet or from the user adding one — the app never creates them
@@ -219,29 +197,6 @@ fun HomeScreen(
                     },
                     color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp,
                 )
-            }
-        }
-
-        val storageOn = remember(storageTick, version) { settings.storageEnabled }
-        if (!storageOn) {
-            Spacer(Modifier.height(8.dp))
-            RbCard {
-                Text(
-                    "Storage live file is off",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Rb.Text,
-                )
-                Text(
-                    "Create a Report Tashvika folder in phone storage to keep your live Excel file and backups there.",
-                    color = Rb.Muted,
-                    fontSize = 12.sp,
-                )
-                Spacer(Modifier.height(8.dp))
-                androidx.compose.material3.Button(
-                    onClick = { storagePicker.launch(null) },
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Rb.Primary),
-                ) { Text("Enable storage folder") }
             }
         }
 

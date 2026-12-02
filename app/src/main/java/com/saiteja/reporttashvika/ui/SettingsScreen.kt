@@ -1,8 +1,6 @@
 package com.saiteja.reporttashvika.ui
 
 import android.content.Intent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -75,31 +73,6 @@ fun SettingsScreen(
     var result by remember { mutableStateOf<Pair<String, String>?>(null) }
     var busy by remember { mutableStateOf(false) }
     var endpointOverride by remember { mutableStateOf(settings.endpointOverride) }
-    var storageTick by remember { mutableStateOf(0) }
-    val storagePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree(),
-    ) { uri ->
-        if (uri != null) {
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                )
-            } catch (_: Exception) {
-            }
-            settings.storageTreeUri = uri.toString()
-            storageTick++
-            scope.launch {
-                val ok = withContext(Dispatchers.IO) { StorageSync.writeLive(context) }
-                result = "Storage folder" to if (ok) {
-                    "Live file saved in your Report Tashvika folder."
-                } else {
-                    settings.storageLastError.ifBlank { "Could not write the live file." }
-                }
-                onChanged()
-            }
-        }
-    }
 
     LaunchedEffect(picker, pendingTheme, pendingMode) {
         if (picker == null) {
@@ -244,15 +217,14 @@ fun SettingsScreen(
         RbLabel("Storage folder")
         Spacer(Modifier.height(6.dp))
         RbCard {
-            val storageOn = remember(storageTick, version) { settings.storageEnabled }
             Text(
-                if (storageOn) "Live file is on" else "Live file is off",
+                "Automatic storage is on",
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Rb.Text,
             )
             Text(
-                "Pick or create a folder named Report Tashvika in phone storage. The app keeps your live Excel file and backups there. Edits to the live file sync back here and to your sheet.",
+                "Your live Excel file and backups save automatically in Download/Report Tashvika. No folder selection is needed. Edits to the live file sync back here and to your sheet.",
                 color = Rb.Muted,
                 fontSize = 12.sp,
             )
@@ -260,27 +232,19 @@ fun SettingsScreen(
                 Text(settings.storageLastError, color = Rb.Danger, fontSize = 12.sp)
             }
             Spacer(Modifier.height(10.dp))
-            Button(
-                onClick = { storagePicker.launch(null) },
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Rb.Primary),
-            ) { Text(if (storageOn) "Change storage folder" else "Enable storage folder") }
-            if (storageOn) {
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = {
-                        if (busy) return@OutlinedButton
-                        busy = true
-                        scope.launch {
-                            val message = withContext(Dispatchers.IO) { StorageSync.backupNow(context) }
-                            busy = false
-                            result = "Backup" to message
-                            onChanged()
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Backup now") }
-            }
+            OutlinedButton(
+                onClick = {
+                    if (busy) return@OutlinedButton
+                    busy = true
+                    scope.launch {
+                        val message = withContext(Dispatchers.IO) { StorageSync.backupNow(context) }
+                        busy = false
+                        result = "Backup" to message
+                        onChanged()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Backup now") }
         }
 
         Spacer(Modifier.height(16.dp))

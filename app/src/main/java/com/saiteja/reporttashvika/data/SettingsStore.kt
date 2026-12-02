@@ -210,8 +210,9 @@ class SettingsStore(context: Context) {
         get() = prefs.getString("storage_tree_uri", "") ?: ""
         set(v) = prefs.edit().putString("storage_tree_uri", v.trim()).apply()
 
+    /** Storage is automatic (Download/Report Tashvika); always on. */
     val storageEnabled: Boolean
-        get() = storageTreeUri.isNotEmpty()
+        get() = true
 
     /** SHA-256 of the live file as last written by this app. */
     var storageLastHash: String

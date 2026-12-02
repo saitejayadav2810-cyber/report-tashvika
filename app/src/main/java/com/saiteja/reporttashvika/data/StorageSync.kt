@@ -1,30 +1,35 @@
 package com.saiteja.reporttashvika.data
 
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
-import android.provider.DocumentsContract
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import com.saiteja.reporttashvika.logic.ReportLogic
 import com.saiteja.reporttashvika.logic.SheetRowsParser
+import java.io.File
+import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.Executors
 
 /**
- * Storage live file: a real .xlsx in the user-picked
- * "Report Tashvika" folder in phone storage, plus timestamped
- * backups. The live file is two-way like the Google Sheet:
- * app/Sheet changes rewrite it at once, and edits made to it in
- * a spreadsheet app are imported back (dirty phone rows win,
- * unreadable files change nothing) and then pushed to the Sheet
- * by the normal sync. Android requires one folder pick (SAF) —
- * apps cannot silently create folders at the storage root.
+ * Storage live file, fully automatic: the app creates and keeps
+ * `Download/Report Tashvika/Report_Tashvika_<EmployeeID>_Live.xlsx`
+ * plus timestamped backups, with no folder picker and no storage
+ * permission prompt (MediaStore on Android 10+). The live file
+ * is two-way like the Google Sheet: app/Sheet changes rewrite
+ * it at once, and edits made to it in a spreadsheet app are
+ * imported back (dirty phone rows win, unreadable files change
+ * nothing) and then pushed to the Sheet by the normal sync.
  */
 object StorageSync {
 
     private const val XLSX_MIME =
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    private const val DIR_MIME = DocumentsContract.Document.MIME_TYPE_DIR
+    private const val FOLDER = "Report Tashvika"
     private const val BACKUP_KEEP = 10
     private const val BACKUP_EVERY_MS = 6L * 60 * 60 * 1000
 
@@ -49,23 +54,15 @@ object StorageSync {
     /** Rewrite the live file from the local database. Blocking. */
     fun writeLive(context: Context): Boolean {
         val settings = SettingsStore(context)
-        if (!settings.storageEnabled || !settings.isLoggedIn) return false
+        if (!settings.isLoggedIn) return false
         return try {
             val bytes = XlsxWriter.build(ReportDb.get(context).all(Entry.PROFILE_EMPLOYEE))
-            val tree = Uri.parse(settings.storageTreeUri)
-            val rootId = DocumentsContract.getTreeDocumentId(tree)
-            val existing = findChild(context, tree, rootId, liveFileName(settings))
-            val fileUri = existing ?: DocumentsContract.createDocument(
-                context.contentResolver,
-                DocumentsContract.buildDocumentUriUsingTree(tree, rootId),
-                XLSX_MIME,
-                liveFileName(settings),
-            ) ?: return fail(settings, "Could not create the live file.")
-            context.contentResolver.openOutputStream(fileUri, "wt")?.use { it.write(bytes) }
-                ?: return fail(settings, "Could not write the live file.")
+            if (!writeBytes(context, liveFileName(settings), bytes, backup = false)) {
+                return fail(settings, "Could not write the live file.")
+            }
             settings.storageLastHash = sha256(bytes)
             settings.storageLastError = ""
-            maybeBackup(context, settings, tree, rootId, bytes)
+            maybeBackup(context, settings, bytes)
             true
         } catch (t: Throwable) {
             fail(settings, t.message ?: "Storage write failed.")
@@ -75,15 +72,12 @@ object StorageSync {
     /** Manual backup now. Blocking. Returns a status line. */
     fun backupNow(context: Context): String {
         val settings = SettingsStore(context)
-        if (!settings.storageEnabled) return "Enable the storage folder first."
         if (!settings.isLoggedIn) return "Log in first."
         return try {
             val bytes = XlsxWriter.build(ReportDb.get(context).all(Entry.PROFILE_EMPLOYEE))
-            val tree = Uri.parse(settings.storageTreeUri)
-            val rootId = DocumentsContract.getTreeDocumentId(tree)
-            writeBackup(context, settings, tree, rootId, bytes)
+            writeBackup(context, settings, bytes)
             settings.storageLastError = ""
-            "Backup saved in the Report Tashvika folder."
+            "Backup saved in Download/Report Tashvika/Backups."
         } catch (t: Throwable) {
             fail(settings, t.message ?: "Backup failed.")
             "Backup failed: ${settings.storageLastError}"
@@ -96,13 +90,9 @@ object StorageSync {
      */
     fun importIfChanged(context: Context): Boolean {
         val settings = SettingsStore(context)
-        if (!settings.storageEnabled || !settings.isLoggedIn) return false
+        if (!settings.isLoggedIn) return false
         return try {
-            val tree = Uri.parse(settings.storageTreeUri)
-            val rootId = DocumentsContract.getTreeDocumentId(tree)
-            val fileUri = findChild(context, tree, rootId, liveFileName(settings)) ?: return false
-            val bytes = context.contentResolver.openInputStream(fileUri)?.use { it.readBytes() }
-                ?: return false
+            val bytes = readBytes(context, liveFileName(settings)) ?: return false
             if (sha256(bytes) == settings.storageLastHash) return false
             val rows = XlsxReader.readRows(bytes)
             if (rows.isEmpty()) {
@@ -127,8 +117,6 @@ object StorageSync {
             if (removedIds.isNotEmpty()) db.deleteIds(removedIds)
             db.upsertAll(merged.entries)
             settings.storageLastError = ""
-            // Rewrite so the file matches the merged state and the
-            // hash stops re-importing the same edit.
             writeLive(context)
             merged.added > 0 || merged.removed > 0 || db.pendingCount(Entry.PROFILE_EMPLOYEE) > 0
         } catch (t: Throwable) {
@@ -136,99 +124,128 @@ object StorageSync {
         }
     }
 
-    private fun maybeBackup(
-        context: Context,
-        settings: SettingsStore,
-        tree: Uri,
-        rootId: String,
-        bytes: ByteArray,
-    ) {
+    private fun maybeBackup(context: Context, settings: SettingsStore, bytes: ByteArray) {
         val now = System.currentTimeMillis()
         if (now - settings.storageLastBackupAt < BACKUP_EVERY_MS) return
         try {
-            writeBackup(context, settings, tree, rootId, bytes)
+            writeBackup(context, settings, bytes)
         } catch (_: Throwable) {
             // A failed backup never blocks the live file.
         }
     }
 
-    private fun writeBackup(
-        context: Context,
-        settings: SettingsStore,
-        tree: Uri,
-        rootId: String,
-        bytes: ByteArray,
-    ) {
-        val backupsId = findChildId(context, tree, rootId, "Backups") ?: run {
-            val created = DocumentsContract.createDocument(
-                context.contentResolver,
-                DocumentsContract.buildDocumentUriUsingTree(tree, rootId),
-                DIR_MIME,
-                "Backups",
-            ) ?: throw IllegalStateException("Could not create Backups folder.")
-            DocumentsContract.getDocumentId(created)
-        }
+    private fun writeBackup(context: Context, settings: SettingsStore, bytes: ByteArray) {
         val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
         val name = "Report_Tashvika_${settings.employeeId}_Backup_$stamp.xlsx"
-        val uri = DocumentsContract.createDocument(
-            context.contentResolver,
-            DocumentsContract.buildDocumentUriUsingTree(tree, backupsId),
-            XLSX_MIME,
-            name,
-        ) ?: throw IllegalStateException("Could not create backup file.")
-        context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
-            ?: throw IllegalStateException("Could not write backup file.")
-        settings.storageLastBackupAt = System.currentTimeMillis()
-        pruneBackups(context, tree, backupsId)
-    }
-
-    private fun pruneBackups(context: Context, tree: Uri, backupsId: String) {
-        val children = listChildren(context, tree, backupsId)
-            .filter { it.first.endsWith(".xlsx") }
-            .sortedBy { it.first }
-        val extra = children.size - BACKUP_KEEP
-        if (extra <= 0) return
-        children.take(extra).forEach { (_, docId) ->
-            try {
-                DocumentsContract.deleteDocument(
-                    context.contentResolver,
-                    DocumentsContract.buildDocumentUriUsingTree(tree, docId),
-                )
-            } catch (_: Exception) {
-            }
+        if (!writeBytes(context, name, bytes, backup = true)) {
+            throw IllegalStateException("Could not write backup file.")
         }
+        settings.storageLastBackupAt = System.currentTimeMillis()
+        pruneBackups(context)
     }
 
-    /** (display name, document id) pairs under a tree folder. */
-    private fun listChildren(context: Context, tree: Uri, parentId: String): List<Pair<String, String>> {
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
-        val out = mutableListOf<Pair<String, String>>()
+    // ---------- MediaStore (Android 10+) / legacy file fallback ----------
+
+    private fun relativePath(backup: Boolean): String =
+        if (backup) "${Environment.DIRECTORY_DOWNLOADS}/$FOLDER/Backups"
+        else "${Environment.DIRECTORY_DOWNLOADS}/$FOLDER"
+
+    private fun findUri(context: Context, name: String, backup: Boolean): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val projection = arrayOf(MediaStore.Downloads._ID)
+        val selection = "${MediaStore.Downloads.DISPLAY_NAME} = ? AND ${MediaStore.Downloads.RELATIVE_PATH} = ?"
+        val args = arrayOf(name, relativePath(backup) + "/")
         context.contentResolver.query(
-            childrenUri,
-            arrayOf(
-                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            ),
-            null,
-            null,
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            projection,
+            selection,
+            args,
             null,
         )?.use { cursor ->
-            while (cursor.moveToNext()) {
-                val name = cursor.getString(0) ?: continue
-                val id = cursor.getString(1) ?: continue
-                out.add(name to id)
+            if (cursor.moveToFirst()) {
+                return Uri.withAppendedPath(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    cursor.getLong(0).toString(),
+                )
             }
         }
-        return out
+        return null
     }
 
-    private fun findChildId(context: Context, tree: Uri, parentId: String, name: String): String? =
-        listChildren(context, tree, parentId).firstOrNull { it.first == name }?.second
-
-    private fun findChild(context: Context, tree: Uri, parentId: String, name: String): Uri? =
-        findChildId(context, tree, parentId, name)?.let {
-            DocumentsContract.buildDocumentUriUsingTree(tree, it)
+    private fun writeBytes(context: Context, name: String, bytes: ByteArray, backup: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            var uri = findUri(context, name, backup)
+            if (uri == null) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, name)
+                    put(MediaStore.Downloads.MIME_TYPE, XLSX_MIME)
+                    put(MediaStore.Downloads.RELATIVE_PATH, relativePath(backup))
+                }
+                uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
+            }
+            val fd = resolver.openFileDescriptor(uri, "wt") ?: return false
+            fd.use { FileOutputStream(it.fileDescriptor).use { out -> out.write(bytes) } }
+            return true
         }
+        val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), if (backup) "$FOLDER/Backups" else FOLDER)
+        if (!dir.exists()) dir.mkdirs()
+        File(dir, name).writeBytes(bytes)
+        return true
+    }
+
+    private fun readBytes(context: Context, name: String): ByteArray? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val uri = findUri(context, name, backup = false) ?: return null
+            return context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        }
+        val file = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "$FOLDER/$name")
+        return if (file.exists()) file.readBytes() else null
+    }
+
+    private fun pruneBackups(context: Context) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val projection = arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME)
+                val selection = "${MediaStore.Downloads.RELATIVE_PATH} = ?"
+                val args = arrayOf(relativePath(backup = true) + "/")
+                val items = mutableListOf<Pair<String, Uri>>()
+                context.contentResolver.query(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    projection,
+                    selection,
+                    args,
+                    null,
+                )?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getLong(0)
+                        val name = cursor.getString(1) ?: continue
+                        if (name.endsWith(".xlsx")) {
+                            items.add(
+                                name to Uri.withAppendedPath(
+                                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                                    id.toString(),
+                                ),
+                            )
+                        }
+                    }
+                }
+                items.sortedBy { it.first }.dropLast(BACKUP_KEEP).forEach { (_, uri) ->
+                    try {
+                        context.contentResolver.delete(uri, null, null)
+                    } catch (_: Exception) {
+                    }
+                }
+            } else {
+                val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "$FOLDER/Backups")
+                dir.listFiles { f -> f.name.endsWith(".xlsx") }
+                    ?.sortedBy { it.name }
+                    ?.dropLast(BACKUP_KEEP)
+                    ?.forEach { it.delete() }
+            }
+        } catch (_: Throwable) {
+        }
+    }
 
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes)
