@@ -326,9 +326,12 @@ object SyncEngine {
         val session = json.optJSONObject("session") ?: return
         session.optString("name").takeIf { it.isNotBlank() }?.let { settings.employeeName = it }
         session.optString("mobile").takeIf { it.isNotBlank() }?.let { settings.mobile = it }
-        session.optString("designation").takeIf { it.isNotBlank() }?.let { settings.designation = it }
+        // Realtime reflection: backend changes (sheet relink,
+        // designation, role, direct-access off) apply on the
+        // next sync — never wait for a relogin.
+        if (session.has("designation")) settings.designation = session.optString("designation")
         session.optString("role").takeIf { it.isNotBlank() }?.let { settings.role = it }
-        session.optString("sheetUrl").takeIf { it.isNotBlank() }?.let { settings.sheetUrl = it }
+        if (session.has("sheetUrl")) settings.sheetUrl = session.optString("sheetUrl")
         if (session.has("mustChangeKey")) {
             settings.mustChangeKey = session.optBoolean("mustChangeKey", false)
         }

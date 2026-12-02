@@ -299,20 +299,29 @@ fun ExportScreen(
                 busy = false,
                 enabled = running == null,
                 onClick = {
-                    val sheetUrl = settings.sheetUrl
-                    if (sheetUrl.isEmpty()) {
-                        result = "Sheet not ready" to
-                            "Your sheet link arrives after the first sync."
-                    } else {
-                        val intent = Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse(sheetUrl),
-                        )
-                        runCatching { context.startActivity(intent) }
-                            .onFailure {
-                                result = "Could not open" to
-                                    "No browser or Sheets app could open the sheet link."
+                    // Refresh first so a backend relink opens
+                    // the current sheet immediately.
+                    if (running == null) {
+                        running = "openSheet"
+                        scope.launch {
+                            withContext(Dispatchers.IO) { SyncEngine.syncNow(context, profile) }
+                            running = null
+                            val sheetUrl = SettingsStore(context).sheetUrl
+                            if (sheetUrl.isEmpty()) {
+                                result = "Sheet not ready" to
+                                    "Your sheet link arrives after the first sync."
+                            } else {
+                                val intent = Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse(sheetUrl),
+                                )
+                                runCatching { context.startActivity(intent) }
+                                    .onFailure {
+                                        result = "Could not open" to
+                                            "No browser or Sheets app could open the sheet link."
+                                    }
                             }
+                        }
                     }
                 },
             )

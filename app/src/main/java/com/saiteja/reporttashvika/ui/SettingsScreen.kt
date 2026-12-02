@@ -149,13 +149,19 @@ fun SettingsScreen(
             }
             HorizontalDivider(color = Rb.Border, modifier = Modifier.padding(vertical = 8.dp))
             RbSettingRow(label = "Open my Sheet", value = "Open") {
-                if (settings.sheetUrl.isBlank()) {
-                    result = "Open my Sheet" to "Sheet link arrives after the first sync."
-                } else {
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(settings.sheetUrl)))
-                    }.onFailure {
-                        result = "Could not open" to "No browser or Sheets app could open the sheet link."
+                // Refresh first so a backend relink opens the
+                // current sheet immediately — no relogin needed.
+                scope.launch {
+                    withContext(Dispatchers.IO) { SyncEngine.syncNow(context, profile) }
+                    val freshUrl = SettingsStore(context).sheetUrl
+                    if (freshUrl.isBlank()) {
+                        result = "Open my Sheet" to "Sheet link arrives after the first sync."
+                    } else {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(freshUrl)))
+                        }.onFailure {
+                            result = "Could not open" to "No browser or Sheets app could open the sheet link."
+                        }
                     }
                 }
             }
