@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark window background so no light frame flashes before the
+         Compose surface paints (the form overlay showed the light
+         window through in dark mode). Matches the dark background
+         token #0F141A. -->
+    <style name="Theme.ReportTashvika" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0F141A</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
+</resources>

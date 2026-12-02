@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Sheet URL + token live in reporttashvika_settings.xml: never back them up. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="reporttashvika_settings.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="reporttashvika_settings.xml" />
+    </device-transfer>
+</data-extraction-rules>

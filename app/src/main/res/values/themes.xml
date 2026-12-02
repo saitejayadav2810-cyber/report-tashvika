@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ReportTashvika" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#F4F6F9</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
+</resources>
