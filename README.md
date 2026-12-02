@@ -16,8 +16,9 @@ admin account so both apps read and write the same report data.
   master file with per-person tabs. The backend keeps an
   admin-only master registry and creates one private spreadsheet
   file per employee.
-- **Login by employee ID + key.** Signup asks only name,
-  employee ID, mobile number and a self-created key. Keys are
+- **Login by employee ID + key.** Signup asks name,
+  employee ID, mobile number, designation and a self-created
+  key. Keys are
   stored only as salted hashes. The app never sends or learns a
   sheet ID; the backend routes every request to the logged-in
   employee's own sheet.
@@ -26,14 +27,17 @@ admin account so both apps read and write the same report data.
 - **Direct sheet access.** When enabled by an admin, an employee
   can open and edit only their own sheet. Sheet edits sync back
   into the app (two-way sync, pull first, dirty phone rows win).
-- **Storage live file.** On app open, a logged-in employee
-  without a storage folder is asked to pick or create it. The
-  app then
-  keeps `Report_Tashvika_<EmployeeID>_Live.xlsx` plus backups in
-  a `Report Tashvika` folder in phone storage. Edits to the live
+- **Storage live file.** Storage is automatic: no folder pick
+  and no permission prompt. The app keeps
+  `Report_Tashvika_<EmployeeID>_Live.xlsx` plus backups in
+  `Download/Report Tashvika` on the phone. Edits to the live
   file are imported back and pushed to the sheet; app and sheet
-  changes rewrite the live file. Android requires the one-time
-  folder pick — apps cannot silently create root folders.
+  changes rewrite the live file.
+- **Employee sheets are exact clones** of the owner's
+  ReportBuddy sheet (logo, company name, title, headers,
+  colours and all formatting), with only the data rows cleared.
+- **Mail signature** uses each employee's own name and
+  designation with the company name.
 - **Report format** matches ReportBuddy exactly: title row
   `To-do List`, headers `TASK | PRIORITY | STATUS | START DATE |
   DUE DATE | % COMPLETE | (blank) | NOTES`, column G always
@@ -48,7 +52,8 @@ properties (owner-only). The installed app has no admin setup
 option; admins simply log in. Admins can:
 
 - add employees and other admins,
-- edit name/mobile, change role, disable or enable accounts,
+- edit name/mobile/designation, change role, disable or
+  enable accounts,
 - reset a forgotten key to a temporary key,
 - open any employee sheet,
 - turn open signup and direct sheet access on/off,
