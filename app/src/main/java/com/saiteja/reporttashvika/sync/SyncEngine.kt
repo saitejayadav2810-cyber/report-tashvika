@@ -295,6 +295,9 @@ object SyncEngine {
             return null
         }
         if (json.optString("status") != "ok") {
+            if (json.optString("code") == "MUST_CHANGE_KEY") {
+                settings.mustChangeKey = true
+            }
             settings.lastSyncError = json.optString("message", json.optString("code", "unknown error"))
             return null
         }

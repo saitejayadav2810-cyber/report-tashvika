@@ -198,6 +198,7 @@ class SettingsStore(context: Context) {
         role = AuthLogic.ROLE_EMPLOYEE
         sheetUrl = ""
         mustChangeKey = false
+        storageLastHash = ""
         employeeKey = ""
         lastSyncError = ""
     }

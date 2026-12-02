@@ -57,6 +57,11 @@ fun AuthScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var mode by rememberSaveable { mutableStateOf("login") } // login | signup
+    // Stable fix: an upgraded install may restore a removed mode
+    // value; fall back to Login instead of a half-selected screen.
+    androidx.compose.runtime.LaunchedEffect(mode) {
+        if (mode != "login" && mode != "signup") mode = "login"
+    }
     var name by rememberSaveable { mutableStateOf("") }
     var employeeId by rememberSaveable { mutableStateOf("") }
     var mobile by rememberSaveable { mutableStateOf("") }
@@ -239,6 +244,7 @@ private fun AuthField(
 fun ChangeKeyScreen(
     settings: SettingsStore,
     onDone: () -> Unit,
+    onLogout: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -305,6 +311,12 @@ fun ChangeKeyScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = Rb.Primary),
                 shape = RoundedCornerShape(12.dp),
             ) { Text(if (busy) "Saving…" else "Save my key", fontWeight = FontWeight.SemiBold) }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onLogout,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Log out") }
         }
         Spacer(Modifier.height(24.dp))
     }

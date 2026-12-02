@@ -177,7 +177,7 @@ class MainActivity : ComponentActivity() {
                 // asked once per app open to pick/create the
                 // Report Tashvika folder. Cancelling leaves the
                 // Home banner for later; the next open asks again.
-                var storagePrompted by remember { mutableStateOf(false) }
+                var storagePrompted by rememberSaveable { mutableStateOf(false) }
                 val storagePicker = androidx.activity.compose.rememberLauncherForActivityResult(
                     androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
                 ) { uri ->
@@ -210,6 +210,7 @@ class MainActivity : ComponentActivity() {
                     } else if (mustChangeKey) {
                         ChangeKeyScreen(
                             settings = settings,
+                            onLogout = onLogout,
                             onDone = {
                                 authVersion++
                                 bump()
